@@ -1,5 +1,6 @@
 import Article from '@mui/icons-material/Article';
 import Backup from '@mui/icons-material/Backup';
+import Hub from '@mui/icons-material/Hub';
 import Lan from '@mui/icons-material/Lan';
 import Schedule from '@mui/icons-material/Schedule';
 import VpnKey from '@mui/icons-material/VpnKey';
@@ -29,6 +30,14 @@ const AdvancedDrawerSection = () => {
                         <Lan />
                     </ListItemIcon>
                     <ListItemText primary={globalize.translate('TabNetworking')} />
+                </ListItemLink>
+            </ListItem>
+            <ListItem disablePadding>
+                <ListItemLink to='/dashboard/federation'>
+                    <ListItemIcon>
+                        <Hub />
+                    </ListItemIcon>
+                    <ListItemText primary={globalize.translate('HeaderConnectedServers')} />
                 </ListItemLink>
             </ListItem>
             <ListItem disablePadding>
