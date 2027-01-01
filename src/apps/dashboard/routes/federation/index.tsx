@@ -1,5 +1,6 @@
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
+import ListAltIcon from '@mui/icons-material/ListAlt';
 import SyncIcon from '@mui/icons-material/Sync';
 import VpnKeyIcon from '@mui/icons-material/VpnKey';
 import Box from '@mui/material/Box';
@@ -18,17 +19,27 @@ import { usePeers } from 'apps/dashboard/features/federation/api/usePeers';
 import { useRemovePeer } from 'apps/dashboard/features/federation/api/useRemovePeer';
 import { useSyncPeers } from 'apps/dashboard/features/federation/api/useSyncPeers';
 import ConnectPeerDialog from 'apps/dashboard/features/federation/components/ConnectPeerDialog';
+import SyncDetailsDialog from 'apps/dashboard/features/federation/components/SyncDetailsDialog';
 import type { FederationPeer } from 'apps/dashboard/features/federation/types/federation';
+import { getLibraryNames, getSkippedCount } from 'apps/dashboard/features/federation/utils/syncReport';
+import { useVirtualFolders } from 'apps/dashboard/features/libraries/api/useVirtualFolders';
 import ConfirmDialog from 'components/ConfirmDialog';
 import globalize from 'lib/globalize';
 
+/** The table caches values by row, so everything that is loaded separately has to be part of the row. */
+interface PeerRow extends FederationPeer {
+    AddedTo: string
+}
+
 const getStatus = (peer: FederationPeer) => {
+    if (peer.IsSyncing) return globalize.translate('ConnectedServerSyncing');
+    if (peer.IsLoginExpired) return globalize.translate('ConnectedServerLoginExpired');
     if (peer.LastError) return peer.LastError;
     return globalize.translate(peer.LastSyncUtc ? 'ConnectedServerOk' : 'ConnectedServerNotSynced');
 };
 
 interface CellProps {
-    cell: MRT_Cell<FederationPeer>
+    cell: MRT_Cell<PeerRow>
 }
 
 const LastSyncCell: FC<CellProps> = ({ cell }) => (
@@ -36,7 +47,7 @@ const LastSyncCell: FC<CellProps> = ({ cell }) => (
 );
 
 const StatusCell: FC<CellProps> = ({ cell }) => (
-    <Typography variant='body2' color={cell.row.original.LastError ? 'error' : undefined}>
+    <Typography variant='body2' color={cell.row.original.LastError && !cell.row.original.IsSyncing ? 'error' : undefined}>
         {cell.getValue<string>()}
     </Typography>
 );
@@ -45,13 +56,20 @@ export const Component = () => {
     const [ isDialogOpen, setIsDialogOpen ] = useState(false);
     const [ peerToRenew, setPeerToRenew ] = useState<FederationPeer>();
     const [ peerToRemove, setPeerToRemove ] = useState<FederationPeer>();
+    const [ detailsPeerId, setDetailsPeerId ] = useState<string>();
     const { data, isLoading, isError } = usePeers();
-    const peers = useMemo(() => data || [], [ data ]);
+    const { data: folders } = useVirtualFolders();
+    const peers = useMemo<PeerRow[]>(() => (data || []).map(peer => {
+        const names = [ peer.MoviesPath, peer.ShowsPath ].flatMap(path => getLibraryNames(folders || [], path));
+        const notInLibrary = folders ? globalize.translate('ConnectedServerNotInLibrary') : '';
+        return { ...peer, AddedTo: [ ...new Set(names) ].join(', ') || notInLibrary };
+    }), [ data, folders ]);
+    const detailsPeer = peers.find(peer => peer.Id === detailsPeerId);
     const removePeer = useRemovePeer();
     const syncPeers = useSyncPeers();
     const theme = useTheme();
 
-    const columns = useMemo<MRT_ColumnDef<FederationPeer>[]>(() => [
+    const columns = useMemo<MRT_ColumnDef<PeerRow>[]>(() => [
         {
             accessorKey: 'Name',
             header: globalize.translate('Name'),
@@ -65,6 +83,16 @@ export const Component = () => {
             accessorKey: 'ItemCount',
             header: globalize.translate('HeaderSharedItems'),
             size: 120
+        },
+        {
+            id: 'Skipped',
+            accessorFn: peer => peer.LastSyncSummary ? getSkippedCount(peer) : undefined,
+            header: globalize.translate('HeaderSkippedItems'),
+            size: 120
+        },
+        {
+            accessorKey: 'AddedTo',
+            header: globalize.translate('HeaderAddedTo')
         },
         {
             id: 'LastSync',
@@ -97,6 +125,7 @@ export const Component = () => {
         setIsDialogOpen(true);
     }, []);
 
+    const onDetailsClose = useCallback(() => setDetailsPeerId(undefined), []);
     const onDialogClose = useCallback(() => setIsDialogOpen(false), []);
     const onSync = useCallback(() => syncPeers.mutate(), [ syncPeers ]);
     const onRemoveCancel = useCallback(() => setPeerToRemove(undefined), []);
@@ -107,8 +136,8 @@ export const Component = () => {
         });
     }, [ peerToRemove, removePeer ]);
 
-    const table = useMaterialReactTable<FederationPeer>({
-        ...(DEFAULT_TABLE_OPTIONS as Partial<MRT_TableOptions<FederationPeer>>),
+    const table = useMaterialReactTable<PeerRow>({
+        ...(DEFAULT_TABLE_OPTIONS as Partial<MRT_TableOptions<PeerRow>>),
         mrtTheme,
 
         columns,
@@ -118,12 +147,14 @@ export const Component = () => {
             isLoading
         },
 
+        // Keeps the actions visible when the table is wider than the screen
+        initialState: { columnPinning: { right: [ 'mrt-row-actions' ] } },
         enableRowActions: true,
         positionActionsColumn: 'last',
         displayColumnDefOptions: {
             'mrt-row-actions': {
                 header: '',
-                size: 120
+                size: 160
             }
         },
 
@@ -147,6 +178,15 @@ export const Component = () => {
 
         renderRowActions: ({ row }) => (
             <Box sx={{ display: 'flex' }}>
+                <Tooltip title={globalize.translate('ButtonSyncDetails')}>
+                    <IconButton
+                        aria-label={globalize.translate('ButtonSyncDetails')}
+                        // eslint-disable-next-line react/jsx-no-bind
+                        onClick={() => setDetailsPeerId(row.original.Id)}
+                    >
+                        <ListAltIcon />
+                    </IconButton>
+                </Tooltip>
                 <Tooltip title={globalize.translate('HeaderRenewServerLogin')}>
                     <IconButton
                         aria-label={globalize.translate('HeaderRenewServerLogin')}
@@ -181,6 +221,9 @@ export const Component = () => {
                 onConfirm={onRemoveConfirm}
                 onCancel={onRemoveCancel}
             />
+            {detailsPeer && (
+                <SyncDetailsDialog peer={detailsPeer} onClose={onDetailsClose} />
+            )}
             {isDialogOpen && (
                 <ConnectPeerDialog peer={peerToRenew} onClose={onDialogClose} />
             )}

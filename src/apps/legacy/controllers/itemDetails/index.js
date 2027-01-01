@@ -52,6 +52,9 @@ import 'elements/emby-select/emby-select';
 
 import 'styles/scrollstyles.scss';
 
+/** The server tags items of connected servers with this text and the name of the server. */
+const SHARED_BY_TAG_PREFIX = 'Shared by ';
+
 /** Item types that use a list view for their children. */
 const LIST_VIEW_TYPES = [
     BaseItemKind.MusicAlbum,
@@ -1049,6 +1052,7 @@ function renderDetails(page, instance, item, apiClient, context) {
     }
 
     renderTags(page, item);
+    renderSourceServer(page, item);
     renderSeriesAirTime(page, item);
 }
 
@@ -1346,6 +1350,40 @@ function renderTags(page, item) {
         itemTags.innerHTML = '';
         itemTags.classList.add('hide');
     }
+}
+
+/** Shows which connected server an item comes from. The server adds both the provider id and the tag. */
+function renderSourceServer(page, item) {
+    const container = page.querySelector('.itemSourceServer');
+    const tag = item.ProviderIds?.FederationPeer
+        && item.Tags?.find(i => i.startsWith(SHARED_BY_TAG_PREFIX));
+
+    if (!tag) {
+        container.innerHTML = '';
+        container.classList.add('hide');
+        return;
+    }
+
+    const href = appRouter.getRouteUrl('tag', {
+        tag,
+        serverId: item.ServerId
+    });
+    const serverName = tag.substring(SHARED_BY_TAG_PREFIX.length);
+    const text = globalize.translate('FromServer', serverName);
+    container.innerHTML = '<span class="material-icons dns" aria-hidden="true" style="margin-inline-end: 0.3em;"></span>'
+        + `<a href="${escapeHtml(href)}" class="button-link" is="emby-linkbutton">${escapeHtml(text)}</a>`;
+    container.classList.remove('hide');
+
+    // Asking the other server can take a few seconds, so the line is shown before
+    const link = container.querySelector('a');
+    const apiClient = ServerConnections.getApiClient(item.ServerId);
+    apiClient.getJSON(apiClient.getUrl(`Federation/Items/${item.Id}/Source`)).then(source => {
+        if (!source.IsOnline) {
+            link.textContent = globalize.translate('FromServerOffline', serverName);
+        }
+    }).catch(err => {
+        console.debug('[itemDetails] could not get the state of the connected server', err);
+    });
 }
 
 function renderChildren(page, item) {
