@@ -1378,9 +1378,10 @@ function renderSourceServer(page, item) {
     const link = container.querySelector('a');
     const apiClient = ServerConnections.getApiClient(item.ServerId);
     apiClient.getJSON(apiClient.getUrl(`Federation/Items/${item.Id}/Source`)).then(source => {
-        if (!source.IsOnline) {
-            link.textContent = globalize.translate('FromServerOffline', serverName);
-        }
+        const names = [source, ...source.Backups].map(({ ServerName, IsOnline }) => (
+            IsOnline ? ServerName : globalize.translate('ServerNameOffline', ServerName)
+        ));
+        link.textContent = globalize.translate('FromServer', names.join(', '));
     }).catch(err => {
         console.debug('[itemDetails] could not get the state of the connected server', err);
     });
